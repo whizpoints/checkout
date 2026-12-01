@@ -222,3 +222,58 @@ export async function queryStkPushStatus(params: {
     return null;
   }
 }
+
+/**
+ * Register C2B Validation & Confirmation URLs with Safaricom Daraja
+ * so direct Till / Paybill payments notify the gateway automatically.
+ */
+export async function registerC2bUrls(params: {
+  consumerKey: string;
+  consumerSecret: string;
+  shortcode: string;
+  confirmationUrl: string;
+  validationUrl: string;
+  mode?: "live" | "sandbox";
+}): Promise<{ ResponseCode?: string; ResponseDescription?: string }> {
+  const {
+    consumerKey,
+    consumerSecret,
+    shortcode,
+    confirmationUrl,
+    validationUrl,
+    mode = "live",
+  } = params;
+
+  const accessToken = await getDarajaAccessToken(consumerKey, consumerSecret, mode);
+  const baseUrl = getDarajaBaseUrl(mode);
+  const version = mode === "live" ? "v2" : "v1";
+
+  const response = await fetch(`${baseUrl}/mpesa/c2b/${version}/registerurl`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      ShortCode: shortcode.trim(),
+      ResponseType: "Completed",
+      ConfirmationURL: confirmationUrl,
+      ValidationURL: validationUrl,
+    }),
+    cache: "no-store",
+  });
+
+  const text = await response.text();
+  let data: Record<string, any> = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {}
+
+  if (!response.ok) {
+    throw new Error(
+      data.errorMessage || data.ResponseDescription || `Daraja C2B registration failed (HTTP ${response.status})`
+    );
+  }
+
+  return data;
+}

@@ -64,6 +64,12 @@ export default function AppsPage() {
     title: string;
     message: string;
   } | null>(null);
+  const [noticeModal, setNoticeModal] = useState<{
+    title: string;
+    message: string;
+    detail?: string;
+  } | null>(null);
+  const [c2bLoadingId, setC2bLoadingId] = useState<string | null>(null);
 
   // Developer & AI Hand-off Kit Modal
   const [devKitApp, setDevKitApp] = useState<any | null>(null);
@@ -416,6 +422,35 @@ exit;`;
     setConfirmAction({ type: "delete", app });
   };
 
+  const handleRegisterC2b = async (app: any) => {
+    setC2bLoadingId(app.id);
+    try {
+      const res = await fetch(`/api/apps/${app.id}/c2b`, { method: "POST" });
+      const text = await res.text();
+      let data: any = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(`Server returned an unexpected response (HTTP ${res.status}).`);
+      }
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to register C2B URLs");
+      }
+      setNoticeModal({
+        title: "Direct Till / Paybill (C2B) Enabled",
+        message: data.message || "C2B URLs registered with Safaricom Daraja.",
+        detail: data.confirmationUrl ? `Confirmation URL: ${data.confirmationUrl}` : undefined,
+      });
+    } catch (err: any) {
+      setErrorModal({
+        title: "C2B Registration Failed",
+        message: err.message || "Could not register C2B URLs with Safaricom.",
+      });
+    } finally {
+      setC2bLoadingId(null);
+    }
+  };
+
   const copyToClipboard = (text: string, type: "key" | "secret", id?: string) => {
     navigator.clipboard.writeText(text);
     if (type === "key") {
@@ -643,6 +678,23 @@ exit;`;
                           {app.has_mpesa_passkey ? "AES-256 Encrypted" : "Missing"}
                         </span>
                       </div>
+                      {app.mpesa_enabled && app.mpesa_shortcode && (
+                        <div className="pt-1.5">
+                          <button
+                            type="button"
+                            disabled={c2bLoadingId === app.id}
+                            onClick={() => handleRegisterC2b(app)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100 transition disabled:opacity-60"
+                          >
+                            {c2bLoadingId === app.id ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Globe className="h-3 w-3" />
+                            )}
+                            <span>Register Direct Till / Paybill (C2B)</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1266,6 +1318,39 @@ exit;`;
                 className="rounded-xl bg-navy-950 px-5 py-2 text-xs font-bold text-white hover:bg-navy-800 transition"
               >
                 Dismiss
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Success / Notice Modal */}
+      {noticeModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/60 backdrop-blur-xs p-3 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-white border border-slate-200 shadow-modal p-5 sm:p-6">
+            <div className="flex items-start gap-3.5">
+              <div className="h-10 w-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                <Check className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-extrabold text-navy-950">{noticeModal.title}</h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed break-words">
+                  {noticeModal.message}
+                </p>
+                {noticeModal.detail && (
+                  <p className="mt-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-2 font-mono text-[11px] text-slate-700 break-all">
+                    {noticeModal.detail}
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="mt-6 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setNoticeModal(null)}
+                className="rounded-xl bg-navy-950 px-5 py-2 text-xs font-bold text-white hover:bg-navy-800 transition"
+              >
+                Done
               </button>
             </div>
           </div>

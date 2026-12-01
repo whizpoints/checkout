@@ -303,11 +303,11 @@ export default function HostedCheckoutPage() {
     }
   }, [activeTab, paypalLoaded, paypalError, renderPayPalButtons]);
 
-  // 4. Polling for M-Pesa STK push completion
+  // 4. Polling for M-Pesa STK push or direct C2B Till/Paybill completion
   useEffect(() => {
     let interval: NodeJS.Timeout;
 
-    if (stkPromptSent && !isCompleted) {
+    if ((stkPromptSent || showManualMpesa) && !isCompleted) {
       interval = setInterval(async () => {
         try {
           const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
@@ -320,7 +320,7 @@ export default function HostedCheckoutPage() {
               setStkPromptSent(false);
               setReceiptNumber(data.session.mpesaReceiptNumber || sessionId);
               setPaidMethod("mpesa");
-            } else if (data.session?.status === "FAILED") {
+            } else if (stkPromptSent && data.session?.status === "FAILED") {
               setError(
                 data.session.mpesaError ||
                   "M-Pesa transaction was cancelled or timed out. Please try again."
@@ -335,7 +335,7 @@ export default function HostedCheckoutPage() {
     }
 
     return () => clearInterval(interval);
-  }, [stkPromptSent, isCompleted, sessionId]);
+  }, [stkPromptSent, showManualMpesa, isCompleted, sessionId]);
 
   // 5. STK Prompt Countdown Timer (60 seconds)
   useEffect(() => {
