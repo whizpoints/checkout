@@ -43,23 +43,21 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     }
 
     const body = await req.json();
-    const {
-      name,
-      brandLogoUrl,
-      brandColor,
-      paypalClientId,
-      paypalClientSecret,
-      paypalMode,
-      mpesaEnabled,
-      mpesaShortcode,
-      mpesaPasskey,
-      mpesaConsumerKey,
-      mpesaConsumerSecret,
-      mpesaMode,
-      mpesaType,
-      mpesaPartyB,
-      webhookUrl,
-    } = body;
+    const name = body.name;
+    const brandLogoUrl = body.brandLogoUrl ?? body.brand_logo_url;
+    const brandColor = body.brandColor ?? body.brand_color;
+    const paypalClientId = body.paypalClientId ?? body.paypal_client_id;
+    const paypalClientSecret = body.paypalClientSecret ?? body.paypal_client_secret;
+    const paypalMode = body.paypalMode ?? body.paypal_mode;
+    const mpesaEnabled = body.mpesaEnabled ?? body.mpesa_enabled;
+    const mpesaShortcode = body.mpesaShortcode ?? body.mpesa_shortcode;
+    const mpesaPasskey = body.mpesaPasskey ?? body.mpesa_passkey;
+    const mpesaConsumerKey = body.mpesaConsumerKey ?? body.mpesa_consumer_key;
+    const mpesaConsumerSecret = body.mpesaConsumerSecret ?? body.mpesa_consumer_secret;
+    const mpesaMode = body.mpesaMode ?? body.mpesa_mode;
+    const mpesaType = body.mpesaType ?? body.mpesa_type;
+    const mpesaPartyB = body.mpesaPartyB ?? body.mpesa_party_b;
+    const webhookUrl = body.webhookUrl ?? body.webhook_url;
 
     await ensureMigrations();
     const db = getDb();

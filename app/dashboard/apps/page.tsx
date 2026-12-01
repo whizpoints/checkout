@@ -54,6 +54,17 @@ export default function AppsPage() {
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedSecretId, setCopiedSecretId] = useState<string | null>(null);
 
+  // Confirm & Error Modals (replacing native confirm/alert)
+  const [confirmAction, setConfirmAction] = useState<{
+    type: "regenerate" | "delete";
+    app: any;
+  } | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const [errorModal, setErrorModal] = useState<{
+    title: string;
+    message: string;
+  } | null>(null);
+
   // Developer & AI Hand-off Kit Modal
   const [devKitApp, setDevKitApp] = useState<any | null>(null);
   const [devKitLang, setDevKitLang] = useState<"ai" | "curl" | "node" | "python" | "php">("ai");
@@ -325,15 +336,22 @@ exit;`;
         });
       }
 
-      const data = await res.json();
+      const text = await res.text();
+      let data: any = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(`Server returned an unexpected response (HTTP ${res.status}).`);
+      }
       if (!res.ok) {
         throw new Error(data.error || "Failed to save application");
       }
 
       setIsModalOpen(false);
 
-      if (!editingApp && data.rawApiKey) {
-        setRawKeyDisplay({ key: data.rawApiKey, appName });
+      const createdKey = data.app?.rawApiKey || data.rawApiKey;
+      if (!editingApp && createdKey) {
+        setRawKeyDisplay({ key: createdKey, appName: data.app?.name || appName });
       }
 
       fetchApps();
@@ -344,35 +362,58 @@ exit;`;
     }
   };
 
-  const handleRegenerateKey = async (app: any) => {
-    if (!confirm(`Are you sure you want to regenerate the API key for "${app.name}"? The previous key will stop working immediately.`)) {
-      return;
-    }
+  const executeConfirmedAction = async () => {
+    if (!confirmAction) return;
+    const { type, app } = confirmAction;
+    setConfirmLoading(true);
     try {
-      const res = await fetch(`/api/apps/${app.id}/regenerate-key`, { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to regenerate API key");
+      if (type === "regenerate") {
+        const res = await fetch(`/api/apps/${app.id}/regenerate-key`, { method: "POST" });
+        const text = await res.text();
+        let data: any = {};
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch {
+          throw new Error(`Server returned an unexpected response (HTTP ${res.status}).`);
+        }
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to regenerate API key");
+        }
+        setConfirmAction(null);
+        setRawKeyDisplay({ key: data.rawApiKey, appName: app.name });
+        fetchApps();
+      } else if (type === "delete") {
+        const res = await fetch(`/api/apps/${app.id}`, { method: "DELETE" });
+        const text = await res.text();
+        let data: any = {};
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch {
+          throw new Error(`Server returned an unexpected response (HTTP ${res.status}).`);
+        }
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to delete application");
+        }
+        setConfirmAction(null);
+        fetchApps();
       }
-      setRawKeyDisplay({ key: data.rawApiKey, appName: app.name });
-      fetchApps();
     } catch (err: any) {
-      alert(err.message || "Key regeneration failed");
+      setConfirmAction(null);
+      setErrorModal({
+        title: type === "regenerate" ? "Key Rotation Failed" : "Delete Application Failed",
+        message: err.message || "Something went wrong. Please try again.",
+      });
+    } finally {
+      setConfirmLoading(false);
     }
   };
 
-  const handleDeleteApp = async (appId: string) => {
-    if (!confirm("Are you sure you want to delete this app? This action cannot be undone.")) {
-      return;
-    }
-    try {
-      const res = await fetch(`/api/apps/${appId}`, { method: "DELETE" });
-      if (res.ok) {
-        fetchApps();
-      }
-    } catch (err) {
-      console.error(err);
-    }
+  const handleRegenerateKey = (app: any) => {
+    setConfirmAction({ type: "regenerate", app });
+  };
+
+  const handleDeleteApp = (app: any) => {
+    setConfirmAction({ type: "delete", app });
   };
 
   const copyToClipboard = (text: string, type: "key" | "secret", id?: string) => {
@@ -489,7 +530,7 @@ exit;`;
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDeleteApp(app.id)}
+                      onClick={() => handleDeleteApp(app)}
                       className="rounded-xl border border-slate-200 p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition shadow-2xs"
                       title="Delete App"
                     >
@@ -1147,6 +1188,84 @@ exit;`;
                 className="rounded-xl bg-navy-950 px-5 py-2 text-xs font-bold text-white hover:bg-navy-800 transition"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/60 backdrop-blur-xs p-3 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-white border border-slate-200 shadow-modal p-5 sm:p-6">
+            <div className="flex items-start gap-3.5">
+              <div className="h-10 w-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                {confirmAction.type === "regenerate" ? (
+                  <RefreshCw className="h-5 w-5" />
+                ) : (
+                  <Trash2 className="h-5 w-5" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-extrabold text-navy-950">
+                  {confirmAction.type === "regenerate"
+                    ? "Rotate Gateway API Key?"
+                    : "Delete Application?"}
+                </h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed">
+                  {confirmAction.type === "regenerate"
+                    ? `Are you sure you want to regenerate the API key for "${confirmAction.app.name}"? Your previous key will stop working immediately.`
+                    : `Are you sure you want to delete "${confirmAction.app.name}"? This action cannot be undone and any integrations using this app will stop working.`}
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                disabled={confirmLoading}
+                onClick={() => setConfirmAction(null)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-navy-700 hover:bg-slate-50 transition disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmLoading}
+                onClick={executeConfirmedAction}
+                className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-rose-700 transition disabled:opacity-60"
+              >
+                {confirmLoading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>
+                  {confirmAction.type === "regenerate" ? "Rotate Key" : "Delete App"}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Error Modal */}
+      {errorModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-navy-950/60 backdrop-blur-xs p-3 sm:p-4">
+          <div className="w-full max-w-md rounded-2xl sm:rounded-3xl bg-white border border-slate-200 shadow-modal p-5 sm:p-6">
+            <div className="flex items-start gap-3.5">
+              <div className="h-10 w-10 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                <AlertCircle className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-extrabold text-navy-950">{errorModal.title}</h3>
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed break-words">
+                  {errorModal.message}
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setErrorModal(null)}
+                className="rounded-xl bg-navy-950 px-5 py-2 text-xs font-bold text-white hover:bg-navy-800 transition"
+              >
+                Dismiss
               </button>
             </div>
           </div>

@@ -41,23 +41,21 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const {
-      name,
-      brandLogoUrl,
-      brandColor = "#0f172a",
-      paypalClientId,
-      paypalClientSecret,
-      paypalMode = "live",
-      mpesaEnabled = true,
-      mpesaShortcode,
-      mpesaPasskey,
-      mpesaConsumerKey,
-      mpesaConsumerSecret,
-      mpesaMode = "live",
-      mpesaType = "paybill",
-      mpesaPartyB,
-      webhookUrl,
-    } = body;
+    const name = body.name;
+    const brandLogoUrl = body.brandLogoUrl ?? body.brand_logo_url;
+    const brandColor = body.brandColor ?? body.brand_color ?? "#0f172a";
+    const paypalClientId = body.paypalClientId ?? body.paypal_client_id;
+    const paypalClientSecret = body.paypalClientSecret ?? body.paypal_client_secret;
+    const paypalMode = body.paypalMode ?? body.paypal_mode ?? "live";
+    const mpesaEnabled = body.mpesaEnabled ?? body.mpesa_enabled ?? true;
+    const mpesaShortcode = body.mpesaShortcode ?? body.mpesa_shortcode;
+    const mpesaPasskey = body.mpesaPasskey ?? body.mpesa_passkey;
+    const mpesaConsumerKey = body.mpesaConsumerKey ?? body.mpesa_consumer_key;
+    const mpesaConsumerSecret = body.mpesaConsumerSecret ?? body.mpesa_consumer_secret;
+    const mpesaMode = body.mpesaMode ?? body.mpesa_mode ?? "live";
+    const mpesaType = body.mpesaType ?? body.mpesa_type ?? "paybill";
+    const mpesaPartyB = body.mpesaPartyB ?? body.mpesa_party_b;
+    const webhookUrl = body.webhookUrl ?? body.webhook_url;
 
     if (!name || !name.trim()) {
       return NextResponse.json({ error: "Application name is required" }, { status: 400 });
