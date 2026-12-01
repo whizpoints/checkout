@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: whizpoint-checkout
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXT_PUBLIC_APP_URL
+        value: https://checkout.whizpoint.app
+      - key: NEXT_PUBLIC_API_URL
+        value: https://checkout.whizpoint.app
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: MASTER_ENCRYPTION_KEY
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_FROM_NAME
+        value: Whizpoint Checkout
+      - key: BREVO_FROM_EMAIL
+        value: billing@whizpoint.app

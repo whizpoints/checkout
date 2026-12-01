@@ -1,0 +1,26 @@
+{
+  "name": "@whizpoint/checkout",
+  "version": "1.0.0",
+  "description": "Official TypeScript/JavaScript SDK for Whizpoint Hosted Checkout & Payment Gateway",
+  "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "keywords": [
+    "whizpoint",
+    "checkout",
+    "paypal",
+    "mpesa",
+    "payment gateway",
+    "hosted checkout",
+    "fintech"
+  ],
+  "author": "Whizpoint Solutions <billing@whizpoint.app>",
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.6.2",
+    "@types/node": "^20.16.5"
+  }
+}
