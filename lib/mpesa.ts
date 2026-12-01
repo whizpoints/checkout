@@ -88,6 +88,18 @@ export async function getDarajaAccessToken(
   return data.access_token;
 }
 
+function buildDarajaTimestampAndPassword(shortcode: string, passkey: string) {
+  const now = new Date();
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(
+    now.getHours()
+  )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const password = Buffer.from(`${shortcode.trim()}${passkey.trim()}${timestamp}`).toString(
+    "base64"
+  );
+  return { timestamp, password };
+}
+
 /**
  * Trigger an M-Pesa Express STK Push to the buyer's phone.
  */
@@ -109,18 +121,7 @@ export async function initiateStkPush(params: StkPushParams): Promise<StkPushRes
 
   const accessToken = await getDarajaAccessToken(consumerKey, consumerSecret, mode);
   const baseUrl = getDarajaBaseUrl(mode);
-
-  // Generate Timestamp: YYYYMMDDHHmmss
-  const now = new Date();
-  const pad = (n: number) => n.toString().padStart(2, "0");
-  const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}${pad(
-    now.getHours()
-  )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
-
-  // Daraja Password: Base64(Shortcode + Passkey + Timestamp)
-  const password = Buffer.from(`${shortcode.trim()}${passkey.trim()}${timestamp}`).toString(
-    "base64"
-  );
+  const { timestamp, password } = buildDarajaTimestampAndPassword(shortcode, passkey);
 
   const formattedPhone = formatMpesaPhone(phone);
   const roundedAmount = Math.max(1, Math.round(amount)); // Minimum 1 KES
@@ -161,4 +162,63 @@ export async function initiateStkPush(params: StkPushParams): Promise<StkPushRes
 
   const result = (await response.json()) as StkPushResponse;
   return result;
+}
+
+export interface StkQueryResponse {
+  ResponseCode?: string;
+  ResponseDescription?: string;
+  MerchantRequestID?: string;
+  CheckoutRequestID?: string;
+  ResultCode?: string | number;
+  ResultDesc?: string;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+/**
+ * Query Daraja for the status of an initiated STK Push request.
+ * Used as a fallback when the asynchronous callback is delayed or unreachable.
+ */
+export async function queryStkPushStatus(params: {
+  consumerKey: string;
+  consumerSecret: string;
+  passkey: string;
+  shortcode: string;
+  checkoutRequestId: string;
+  mode?: "live" | "sandbox";
+}): Promise<StkQueryResponse | null> {
+  const {
+    consumerKey,
+    consumerSecret,
+    passkey,
+    shortcode,
+    checkoutRequestId,
+    mode = "live",
+  } = params;
+
+  const accessToken = await getDarajaAccessToken(consumerKey, consumerSecret, mode);
+  const baseUrl = getDarajaBaseUrl(mode);
+  const { timestamp, password } = buildDarajaTimestampAndPassword(shortcode, passkey);
+
+  const response = await fetch(`${baseUrl}/mpesa/stkpushquery/v1/query`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      BusinessShortCode: shortcode.trim(),
+      Password: password,
+      Timestamp: timestamp,
+      CheckoutRequestID: checkoutRequestId,
+    }),
+    cache: "no-store",
+  });
+
+  const text = await response.text();
+  try {
+    return text ? (JSON.parse(text) as StkQueryResponse) : null;
+  } catch {
+    return null;
+  }
 }

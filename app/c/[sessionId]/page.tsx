@@ -310,7 +310,9 @@ export default function HostedCheckoutPage() {
     if (stkPromptSent && !isCompleted) {
       interval = setInterval(async () => {
         try {
-          const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`);
+          const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
+            cache: "no-store",
+          });
           if (res.ok) {
             const data = await res.json();
             if (data.session?.status === "COMPLETED") {
@@ -319,14 +321,17 @@ export default function HostedCheckoutPage() {
               setReceiptNumber(data.session.mpesaReceiptNumber || sessionId);
               setPaidMethod("mpesa");
             } else if (data.session?.status === "FAILED") {
-              setError("M-Pesa transaction was cancelled or timed out. Please try again.");
+              setError(
+                data.session.mpesaError ||
+                  "M-Pesa transaction was cancelled or timed out. Please try again."
+              );
               setStkPromptSent(false);
             }
           }
         } catch {
           // ignore transient network hiccups
         }
-      }, 2000);
+      }, 2500);
     }
 
     return () => clearInterval(interval);
@@ -338,11 +343,38 @@ export default function HostedCheckoutPage() {
     if (stkPromptSent && countdown > 0) {
       timer = setTimeout(() => setCountdown(countdown - 1), 1000);
     } else if (countdown === 0 && stkPromptSent) {
-      setStkPromptSent(false);
-      setError("Payment prompt timed out on your phone. Please click below to resend or pay manually.");
+      (async () => {
+        try {
+          const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
+            cache: "no-store",
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.session?.status === "COMPLETED") {
+              setIsCompleted(true);
+              setStkPromptSent(false);
+              setReceiptNumber(data.session.mpesaReceiptNumber || sessionId);
+              setPaidMethod("mpesa");
+              return;
+            }
+            if (data.session?.status === "FAILED") {
+              setError(
+                data.session.mpesaError ||
+                  "M-Pesa transaction was cancelled or timed out. Please try again."
+              );
+              setStkPromptSent(false);
+              return;
+            }
+          }
+        } catch {
+          // ignore
+        }
+        setStkPromptSent(false);
+        setError("Payment prompt timed out on your phone. Please click below to resend or pay manually.");
+      })();
     }
     return () => clearTimeout(timer);
-  }, [stkPromptSent, countdown]);
+  }, [stkPromptSent, countdown, sessionId]);
 
   // 6. Post-completion automatic redirect countdown
   useEffect(() => {
