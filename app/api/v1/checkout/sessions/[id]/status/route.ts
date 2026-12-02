@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getAppFromApiKey } from "@/lib/auth";
 import { getDb, ensureMigrations } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { queryStkPushStatus } from "@/lib/mpesa";
@@ -14,6 +15,8 @@ import {
 } from "@/lib/sessionAccess";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+export const fetchCache = "force-no-store";
 
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0",
@@ -31,14 +34,10 @@ function toMillis(value: unknown): number {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
-export async function GET(
-  req: Request,
-  { params }: { params: { id: string } }
-) {
+async function loadSessionStatus(req: Request, sessionId: string) {
   try {
     await ensureMigrations();
     const db = getDb();
-    const sessionId = params.id;
 
     const res = await db.execute({
       sql: `SELECT s.id, s.app_id, s.amount, s.currency, s.description, s.status,
@@ -71,7 +70,22 @@ export async function GET(
 
     const session = res.rows[0] as Record<string, any>;
     const checkoutToken = getCheckoutToken(req);
-    const canViewSensitive = canAccessSensitiveSessionData(session, checkoutToken);
+    let canViewSensitive = canAccessSensitiveSessionData(session, checkoutToken);
+
+    // Server-to-server callers (e.g. the merchant backend reconciling an order)
+    // authenticate with their app API key. That key is scoped to the app that
+    // owns this session, so it may read the same sensitive fields as the
+    // customer's checkout capability token.
+    if (!canViewSensitive) {
+      try {
+        const apiApp = await getAppFromApiKey(req.headers.get("authorization"));
+        if (apiApp && String(apiApp.id) === String(session.app_id)) {
+          canViewSensitive = true;
+        }
+      } catch {
+        // Fall through to limited access.
+      }
+    }
 
     let mpesaError: string | null = (session.mpesa_error as string) || null;
 
@@ -264,4 +278,29 @@ export async function GET(
       { status: 500, headers: NO_STORE_HEADERS }
     );
   }
+}
+
+export async function GET(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  return loadSessionStatus(req, params.id);
+}
+
+/**
+ * Live status endpoint.
+ *
+ * CDN layers in front of production (Cloudflare/Render) have been observed
+ * caching GET responses to this URL for hours, ignoring both `Cache-Control:
+ * no-store` and cache-busting query strings. That made successful M-Pesa
+ * payments invisible to the checkout page and to merchant reconciliation.
+ *
+ * POST responses are never cached by those edges, so clients should use POST
+ * for live payment status. GET remains for backwards compatibility.
+ */
+export async function POST(
+  req: Request,
+  { params }: { params: { id: string } }
+) {
+  return loadSessionStatus(req, params.id);
 }

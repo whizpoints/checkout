@@ -6,6 +6,31 @@ This document covers the latest hosted-checkout reliability, manual M-Pesa verif
 
 ## 1. What was fixed
 
+### 1.0 Successful M-Pesa payments now appear immediately (edge-cache fix)
+
+**Production symptom (2 December 2026)**
+
+- The customer paid, Safaricom delivered the callback, and the receipt emails reached both the customer and the merchant.
+- The hosted checkout page still showed the payment form and never redirected to the merchant success page.
+- Trying to pay again returned `Session is already completed`.
+- The merchant site stayed pending because its reconciliation call still saw the old status.
+
+**Root cause**
+
+- Production (`checkout.whizpoint.app`, Render behind Cloudflare) was serving `GET /api/v1/checkout/sessions/[id]/status` from an edge cache.
+- That cache ignored `Cache-Control: no-store`, `Pragma: no-cache`, cache-busting query strings, and `dynamic = "force-dynamic"`.
+- It cached the first response for a session URL and replayed it indefinitely. A session that later became `COMPLETED` in Turso (for example `sess_ad01a7884a6b80062eeffea18429`, receipt `UL2KZ4L6E3`) kept returning `PENDING`, `paymentMethod: null`, and no receipt.
+- `POST` is never cached by those edges. The same session returned `Session is already completed` from `POST /mpesa`, proving the database was correct and only the cached `GET` response was stale.
+
+**Fix**
+
+- `GET` and `POST` on the status route now share one handler. `POST` is the uncached live-status path.
+- The hosted checkout uses `POST` for the initial load and every poll.
+- The merchant website (`Whiz-ID/website/lib/checkout.ts`) uses `POST` for status reconciliation, so it sees `COMPLETED` and fulfils the order.
+- Server-to-server status calls may authenticate with the app's Bearer API key. The route grants sensitive access only when the key belongs to the app that owns the session.
+- `POST /mpesa` on an already-completed session now returns `200 { success: true, alreadyCompleted: true }` instead of an error, and the checkout UI refreshes straight to the receipt.
+- The checkout UI also refreshes status before showing an STK error, covering the race where the callback lands while the request is still in flight.
+
 ### 1.1 STK Push confirmation now appears immediately
 
 **Previous behaviour**
@@ -189,7 +214,8 @@ The checkout token is a bearer capability. Anyone with the complete `/c/...?t=..
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/checkout/sessions/[id]/status` | Optional token; required for sensitive fields | Read checkout state |
+| `GET` | `/api/v1/checkout/sessions/[id]/status` | Optional token; required for sensitive fields | Read checkout state (legacy; may be edge-cached) |
+| `POST` | `/api/v1/checkout/sessions/[id]/status` | Optional token or app Bearer key | Live checkout state; never edge-cached |
 | `POST` | `/api/v1/checkout/sessions/[id]/mpesa` | Checkout token | Send STK Push |
 | `POST` | `/api/v1/checkout/sessions/[id]/paypal/order` | Checkout token | Create/reuse PayPal order |
 | `POST` | `/api/v1/checkout/sessions/[id]/capture` | Checkout token | Capture PayPal order |
@@ -318,6 +344,11 @@ Reject  → FAILED     → customer can resubmit
 - `lib/db.ts`
 - `lib/mpesaCompletion.ts`
 
+### Merchant website (`Whiz-ID/website`)
+
+- `lib/checkout.ts` — status reconciliation now uses `POST`, and the default gateway URL is `https://checkout.whizpoint.app`.
+- `.env.example` — corrected `WHIZPOINT_CHECKOUT_BASE_URL`.
+
 ### Added
 
 - `lib/sessionAccess.ts`
@@ -338,6 +369,14 @@ cd C:\Users\whizpoint\Documents\codes\checkout
 npx tsc --noEmit
 npm run build
 ```
+
+### Manual test — stale-cache regression
+
+1. Create a checkout session and complete it with a real STK Push (or mark it `COMPLETED` in the database during a controlled test).
+2. Call `POST /api/v1/checkout/sessions/[id]/status` and confirm it returns `COMPLETED` with the receipt number.
+3. Repeat the `POST` several times and confirm the status never reverts to `PENDING`.
+4. Confirm the hosted checkout switches to the receipt and redirects to the merchant success URL.
+5. Confirm the merchant success page fulfils the order instead of staying pending.
 
 ### Manual test — STK Push
 
@@ -407,6 +446,7 @@ The existing Daraja C2B confirmation endpoint remains in place. When a direct pa
 - Manual M-Pesa approval depends on the merchant reconciling their M-Pesa statement. There is no Safaricom API that exposes a customer’s confirmation code for arbitrary Till payments.
 - The 404 page uses existing public routes only. It does not query session data or expose payment information.
 - If the application is deployed behind a proxy that strips custom headers, the token can still be sent as the `t` query parameter on API calls.
+- `GET /status` remains for backwards compatibility, but a CDN edge may still serve it stale. All first-party clients (checkout page and merchant website) use `POST /status` for live data.
 
 ---
 

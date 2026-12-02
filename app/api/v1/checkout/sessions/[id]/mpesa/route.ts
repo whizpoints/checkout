@@ -54,7 +54,16 @@ export async function POST(
     }
 
     if (session.status === "COMPLETED") {
-      return NextResponse.json({ error: "Session is already completed" }, { status: 400 });
+      // This is not an error: the payment already succeeded (often the Daraja
+      // callback beat the customer's phone/UI). Return a success-shaped
+      // response so the client refreshes and shows the receipt instead of an
+      // alarming "Session is already completed" error.
+      return NextResponse.json({
+        success: true,
+        alreadyCompleted: true,
+        status: "COMPLETED",
+        message: "This payment has already been completed.",
+      });
     }
 
     if (session.status === "AWAITING_APPROVAL") {

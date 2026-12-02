@@ -185,6 +185,7 @@ export default function HostedCheckoutPage() {
     async function fetchSession() {
       try {
         const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
+          method: "POST",
           cache: "no-store",
           headers,
         });
@@ -388,6 +389,7 @@ export default function HostedCheckoutPage() {
 
       try {
         const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
+          method: "POST",
           cache: "no-store",
           headers: checkoutToken ? { "x-checkout-token": checkoutToken } : {},
         });
@@ -542,6 +544,16 @@ export default function HostedCheckoutPage() {
       });
 
       const data = await res.json();
+
+      // The payment may have completed while this request was in flight (the
+      // Daraja callback can beat the customer's phone). Surface the receipt
+      // instead of an "already completed" error.
+      if (data?.alreadyCompleted) {
+        setStkPromptSent(false);
+        await refreshStatus();
+        return;
+      }
+
       if (!res.ok) {
         throw new Error(data.error || "Failed to send M-Pesa STK push");
       }
@@ -552,6 +564,9 @@ export default function HostedCheckoutPage() {
       setCountdown(60);
       setTimeout(() => refreshStatus({ silent: true }), 700);
     } catch (err: any) {
+      // Before showing an error, check whether the payment actually landed.
+      const latest = await refreshStatus({ silent: true });
+      if (latest?.status === "COMPLETED") return;
       setError(err.message || "Failed to trigger M-Pesa STK push");
     } finally {
       setIsStkTriggering(false);
