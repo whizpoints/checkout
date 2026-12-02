@@ -58,6 +58,7 @@ export async function POST(req: Request) {
 
     const sessionId = "sess_" + crypto.randomBytes(14).toString("hex");
     const mpesaCallbackToken = generateRandomToken(16); // Neutral token for Safaricom callback
+    const checkoutToken = generateRandomToken(24); // Capability token for the hosted checkout UI
     let paypalOrderId: string | null = null;
     let paypalError: string | null = null;
 
@@ -99,15 +100,16 @@ export async function POST(req: Request) {
 
     await db.execute({
       sql: `INSERT INTO checkout_sessions (
-        id, app_id, paypal_order_id, paypal_error, mpesa_callback_token, amount, currency,
+        id, app_id, paypal_order_id, paypal_error, mpesa_callback_token, checkout_token, amount, currency,
         description, customer_name, customer_email, customer_phone, status, success_url, cancel_url, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`,
       args: [
         sessionId,
         app.id,
         paypalOrderId,
         paypalError,
         mpesaCallbackToken,
+        checkoutToken,
         amount,
         currency,
         description,
@@ -124,7 +126,7 @@ export async function POST(req: Request) {
     const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
     const dynamicOrigin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : null;
     const host = (process.env.NEXT_PUBLIC_APP_URL || dynamicOrigin || "https://checkout.whizpoint.app").replace(/\/+$/, "");
-    const checkoutUrl = `${host}/c/${sessionId}`;
+    const checkoutUrl = `${host}/c/${sessionId}?t=${checkoutToken}`;
     const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hour expiry
 
     return NextResponse.json(

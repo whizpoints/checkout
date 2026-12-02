@@ -40,7 +40,16 @@ export async function completeMpesaSession(
       status = 'COMPLETED',
       payment_method = 'mpesa',
       mpesa_receipt_number = ?,
+      mpesa_error = NULL,
       customer_phone = COALESCE(?, customer_phone),
+      manual_review_status = CASE
+        WHEN manual_review_status = 'PENDING' THEN 'APPROVED'
+        ELSE manual_review_status
+      END,
+      manual_reviewed_at = CASE
+        WHEN manual_review_status = 'PENDING' THEN CURRENT_TIMESTAMP
+        ELSE manual_reviewed_at
+      END,
       updated_at = CURRENT_TIMESTAMP
     WHERE id = ? AND status != 'COMPLETED'`,
     args: [receiptNumber, phoneToSave, session.id],
@@ -145,9 +154,18 @@ export async function failMpesaSession(
   const updateRes = await db.execute({
     sql: `UPDATE checkout_sessions SET
       status = 'FAILED',
+      mpesa_error = COALESCE(?, mpesa_error),
+      manual_review_status = CASE
+        WHEN manual_review_status = 'PENDING' THEN 'REJECTED'
+        ELSE manual_review_status
+      END,
+      manual_reviewed_at = CASE
+        WHEN manual_review_status = 'PENDING' THEN CURRENT_TIMESTAMP
+        ELSE manual_reviewed_at
+      END,
       updated_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND status = 'PENDING'`,
-    args: [session.id],
+    WHERE id = ? AND status IN ('PENDING', 'AWAITING_APPROVAL')`,
+    args: [reason || null, session.id],
   });
 
   if (!updateRes.rowsAffected || updateRes.rowsAffected === 0) {

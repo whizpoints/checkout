@@ -5,6 +5,10 @@ import { getPayPalAccessToken, capturePayPalOrder } from "@/lib/paypal";
 import { dispatchMerchantWebhook } from "@/lib/webhook";
 import { sendEmail, renderCustomerReceiptHtml, renderMerchantPaymentAlertHtml } from "@/lib/brevo";
 import { buildTrackingRedirectUrl } from "@/lib/redirect";
+import {
+  canAccessSensitiveSessionData,
+  getCheckoutToken,
+} from "@/lib/sessionAccess";
 
 export async function POST(
   req: Request,
@@ -16,6 +20,7 @@ export async function POST(
     const sessionId = params.id;
     const body = await req.json();
     const { orderId } = body;
+    const bodyToken = typeof body.token === "string" ? body.token : null;
 
     // Load session, merchant app, and merchant user
     const res = await db.execute({
@@ -36,6 +41,18 @@ export async function POST(
     }
 
     const session = res.rows[0];
+
+    if (
+      !canAccessSensitiveSessionData(
+        session as Record<string, any>,
+        getCheckoutToken(req) || bodyToken
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Invalid or missing checkout access token." },
+        { status: 403 }
+      );
+    }
 
     if (session.status === "COMPLETED") {
       const redirectUrl = buildTrackingRedirectUrl(session.success_url as string, {

@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { getDb, ensureMigrations } from "@/lib/db";
 import { decryptSecret, generateRandomToken } from "@/lib/crypto";
 import { initiateStkPush, formatMpesaPhone } from "@/lib/mpesa";
+import {
+  canAccessSensitiveSessionData,
+  getCheckoutToken,
+} from "@/lib/sessionAccess";
 
 export async function POST(
   req: Request,
@@ -40,8 +44,46 @@ export async function POST(
 
     const session = res.rows[0];
 
+    // Hosted checkout sessions are bearer capabilities. New sessions require
+    // the checkout token before any payment can be initiated.
+    if (!canAccessSensitiveSessionData(session as Record<string, any>, getCheckoutToken(req))) {
+      return NextResponse.json(
+        { error: "This checkout link is missing a valid access token. Please reopen the checkout link." },
+        { status: 403 }
+      );
+    }
+
     if (session.status === "COMPLETED") {
       return NextResponse.json({ error: "Session is already completed" }, { status: 400 });
+    }
+
+    if (session.status === "AWAITING_APPROVAL") {
+      return NextResponse.json(
+        { error: "This payment is already awaiting manual verification. Please wait for approval." },
+        { status: 409 }
+      );
+    }
+
+    // Basic per-session STK rate limiting (protects against prompt spamming).
+    const requestCount = Number(session.mpesa_request_count || 0);
+    const lastRequestMs = session.mpesa_last_request_at
+      ? Date.parse(
+          String(session.mpesa_last_request_at).includes("T")
+            ? String(session.mpesa_last_request_at)
+            : `${String(session.mpesa_last_request_at).replace(" ", "T")}Z`
+        )
+      : 0;
+    if (requestCount >= 5) {
+      return NextResponse.json(
+        { error: "Too many payment prompts for this checkout. Please wait or pay manually using the Till/Paybill details." },
+        { status: 429 }
+      );
+    }
+    if (lastRequestMs && Date.now() - lastRequestMs < 30000) {
+      return NextResponse.json(
+        { error: "Please wait a few seconds before requesting another prompt." },
+        { status: 429 }
+      );
     }
 
     // Check if merchant has enabled M-Pesa
@@ -146,6 +188,10 @@ export async function POST(
         payment_method = 'mpesa',
         customer_phone = ?,
         mpesa_checkout_request_id = ?,
+        mpesa_error = NULL,
+        status = CASE WHEN status = 'FAILED' THEN 'PENDING' ELSE status END,
+        mpesa_last_request_at = CURRENT_TIMESTAMP,
+        mpesa_request_count = COALESCE(mpesa_request_count, 0) + 1,
         updated_at = CURRENT_TIMESTAMP
       WHERE id = ?`,
       args: [formattedPhone, stkResult.CheckoutRequestID, sessionId],

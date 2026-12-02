@@ -27,6 +27,11 @@ import {
   ShieldCheck,
   Zap,
   Share2,
+  Clock,
+  Hourglass,
+  KeyRound,
+  ReceiptText,
+  RefreshCw,
 } from "lucide-react";
 
 interface SessionDetails {
@@ -34,12 +39,14 @@ interface SessionDetails {
   amount: number;
   currency: string;
   description: string;
-  status: "PENDING" | "COMPLETED" | "FAILED" | "CANCELLED";
+  status: "PENDING" | "AWAITING_APPROVAL" | "COMPLETED" | "FAILED" | "CANCELLED";
   paymentMethod?: string;
   paypalOrderId?: string;
   paypalClientId?: string;
   paypalMode?: "live" | "sandbox";
   paypalError?: string;
+  mpesaError?: string | null;
+  paypalEnabled?: boolean;
   mpesaEnabled?: boolean;
   mpesaShortcode?: string;
   mpesaType?: "paybill" | "till";
@@ -51,11 +58,16 @@ interface SessionDetails {
   customerName?: string;
   customerEmail?: string;
   customerPhone?: string;
-  successUrl: string;
-  cancelUrl: string;
-  successRedirectUrl?: string;
-  cancelRedirectUrl?: string;
+  successUrl?: string | null;
+  cancelUrl?: string | null;
+  successRedirectUrl?: string | null;
+  cancelRedirectUrl?: string | null;
   metadata?: any;
+  manualReviewStatus?: "PENDING" | "APPROVED" | "REJECTED" | null;
+  manualSubmittedAt?: string | null;
+  reviewEtaMinutes?: number;
+  isUnderReview?: boolean;
+  manualReviewNote?: string | null;
 }
 
 // Visual Card Badges for international payment trust
@@ -82,6 +94,20 @@ function CardBrandIcons() {
   );
 }
 
+function formatSubmittedAt(value: string | null | undefined) {
+  if (!value) return null;
+  const raw = String(value);
+  const normalized = raw.includes("T") ? raw : `${raw.replace(" ", "T")}Z`;
+  const date = new Date(normalized);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 export default function HostedCheckoutPage() {
   const params = useParams();
   const sessionId = params.sessionId as string;
@@ -89,6 +115,11 @@ export default function HostedCheckoutPage() {
   const [session, setSession] = useState<SessionDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Capability token embedded in the hosted checkout URL (?t=...). It unlocks
+  // customer PII and payment mutations without requiring a merchant login.
+  const [checkoutToken, setCheckoutToken] = useState<string | null>(null);
+  const [tokenReady, setTokenReady] = useState(false);
 
   // Active payment method tab: 'mpesa' | 'paypal'
   const [activeTab, setActiveTab] = useState<"mpesa" | "paypal">("mpesa");
@@ -102,6 +133,14 @@ export default function HostedCheckoutPage() {
   const [stkPromptSent, setStkPromptSent] = useState(false);
   const [countdown, setCountdown] = useState(60);
   const [showManualMpesa, setShowManualMpesa] = useState(false);
+
+  // Manual Till / Paybill confirmation-code state
+  const [manualCode, setManualCode] = useState("");
+  const [manualPhone, setManualPhone] = useState("");
+  const [manualSubmitting, setManualSubmitting] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [manualSubmitted, setManualSubmitted] = useState(false);
+  const [statusRefreshing, setStatusRefreshing] = useState(false);
 
   // Completion & Receipt state
   const [isCompleted, setIsCompleted] = useState(false);
@@ -127,29 +166,61 @@ export default function HostedCheckoutPage() {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
+  // 0. Read the checkout capability token from the URL (?t=...).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setCheckoutToken(params.get("t") || params.get("token"));
+    setTokenReady(true);
+  }, []);
+
   // 1. Fetch Session Status on Mount
   useEffect(() => {
+    if (!tokenReady) return;
+
     let isMounted = true;
+    const headers: Record<string, string> = checkoutToken
+      ? { "x-checkout-token": checkoutToken }
+      : {};
+
     async function fetchSession() {
       try {
-        const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`);
+        const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
+          cache: "no-store",
+          headers,
+        });
         if (!res.ok) {
           throw new Error("Checkout session not found or has expired.");
         }
         const data = await res.json();
         if (!isMounted) return;
 
-        const s = data.session;
+        const s = data.session as SessionDetails;
         setSession(s);
 
         if (s.customerPhone) {
           setPhone(s.customerPhone);
+          setManualPhone(s.customerPhone);
         }
 
         if (s.status === "COMPLETED") {
           setIsCompleted(true);
           setReceiptNumber(s.mpesaReceiptNumber || s.paypalOrderId || sessionId);
           setPaidMethod(s.paymentMethod || "mpesa");
+        }
+
+        if (s.status === "AWAITING_APPROVAL") {
+          setManualSubmitted(true);
+          setManualCode(s.mpesaReceiptNumber || "");
+          setStkPromptSent(false);
+        }
+
+        if (s.status === "FAILED" && s.manualReviewStatus === "REJECTED") {
+          setManualSubmitted(false);
+          setError(
+            s.manualReviewNote ||
+              s.mpesaError ||
+              "Your confirmation code could not be verified. Please check it and try again."
+          );
         }
 
         // Default to M-Pesa if currency is KES or if no PayPal Client ID configured
@@ -171,7 +242,7 @@ export default function HostedCheckoutPage() {
     return () => {
       isMounted = false;
     };
-  }, [sessionId]);
+  }, [sessionId, tokenReady, checkoutToken]);
 
   // 2. Load PayPal JS SDK dynamically
   useEffect(() => {
@@ -232,7 +303,10 @@ export default function HostedCheckoutPage() {
             try {
               const res = await fetch(`/api/v1/checkout/sessions/${session?.id}/paypal/order`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(checkoutToken ? { "x-checkout-token": checkoutToken } : {}),
+                },
               });
               const data = await res.json();
               if (!res.ok || !data.orderId) {
@@ -252,8 +326,11 @@ export default function HostedCheckoutPage() {
             try {
               const captureRes = await fetch(`/api/v1/checkout/sessions/${session?.id}/capture`, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ orderId: data.orderID }),
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(checkoutToken ? { "x-checkout-token": checkoutToken } : {}),
+                },
+                body: JSON.stringify({ orderId: data.orderID, token: checkoutToken }),
               });
               const result = await captureRes.json();
               if (result.success) {
@@ -294,7 +371,7 @@ export default function HostedCheckoutPage() {
       console.error("PayPal render error:", e);
       setPaypalInitializing(false);
     }
-  }, [activeTab, paypalLoaded, isCompleted, session]);
+  }, [activeTab, paypalLoaded, isCompleted, session, checkoutToken]);
 
   useEffect(() => {
     if (activeTab === "paypal" && !paypalError) {
@@ -303,78 +380,116 @@ export default function HostedCheckoutPage() {
     }
   }, [activeTab, paypalLoaded, paypalError, renderPayPalButtons]);
 
-  // 4. Polling for M-Pesa STK push or direct C2B Till/Paybill completion
-  useEffect(() => {
-    let interval: NodeJS.Timeout;
+  // 4. Fast, resilient status refresh shared by polling and manual actions
+  const refreshStatus = useCallback(
+    async (opts?: { silent?: boolean }) => {
+      if (!tokenReady) return null;
+      if (!opts?.silent) setStatusRefreshing(true);
 
-    if ((stkPromptSent || showManualMpesa) && !isCompleted) {
-      interval = setInterval(async () => {
-        try {
-          const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
-            cache: "no-store",
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.session?.status === "COMPLETED") {
-              setIsCompleted(true);
-              setStkPromptSent(false);
-              setReceiptNumber(data.session.mpesaReceiptNumber || sessionId);
-              setPaidMethod("mpesa");
-            } else if (stkPromptSent && data.session?.status === "FAILED") {
-              setError(
-                data.session.mpesaError ||
-                  "M-Pesa transaction was cancelled or timed out. Please try again."
-              );
-              setStkPromptSent(false);
-            }
+      try {
+        const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
+          cache: "no-store",
+          headers: checkoutToken ? { "x-checkout-token": checkoutToken } : {},
+        });
+        if (!res.ok) return null;
+
+        const data = await res.json();
+        const next = data.session as SessionDetails | undefined;
+        if (!next) return null;
+
+        setSession((prev) => (prev ? { ...prev, ...next } : next));
+
+        if (next.status === "COMPLETED") {
+          setIsCompleted(true);
+          setStkPromptSent(false);
+          setManualSubmitted(false);
+          setError(null);
+          setReceiptNumber(next.mpesaReceiptNumber || next.paypalOrderId || sessionId);
+          setPaidMethod(next.paymentMethod || "mpesa");
+        } else if (next.status === "AWAITING_APPROVAL") {
+          setManualSubmitted(true);
+          setStkPromptSent(false);
+        } else if (next.status === "FAILED") {
+          if (next.manualReviewStatus === "REJECTED") {
+            setManualSubmitted(false);
+            setError(
+              next.manualReviewNote ||
+                next.mpesaError ||
+                "Your confirmation code could not be verified. Please check it and try again."
+            );
+          } else if (stkPromptSent) {
+            setStkPromptSent(false);
+            setError(
+              next.mpesaError ||
+                "M-Pesa transaction was cancelled or timed out. Please try again."
+            );
           }
-        } catch {
-          // ignore transient network hiccups
         }
-      }, 2500);
-    }
 
-    return () => clearInterval(interval);
-  }, [stkPromptSent, showManualMpesa, isCompleted, sessionId]);
+        return next;
+      } catch {
+        return null;
+      } finally {
+        if (!opts?.silent) setStatusRefreshing(false);
+      }
+    },
+    [sessionId, tokenReady, checkoutToken, stkPromptSent]
+  );
 
-  // 5. STK Prompt Countdown Timer (60 seconds)
+  // 5. Poll quickly while an STK prompt is live, and more gently while a
+  // manual confirmation code is awaiting merchant approval. Also refresh on
+  // focus/visibility so returning to the tab feels instant.
+  useEffect(() => {
+    if (!tokenReady || isCompleted) return;
+
+    const shouldPoll =
+      stkPromptSent ||
+      manualSubmitted ||
+      showManualMpesa ||
+      session?.status === "AWAITING_APPROVAL";
+
+    if (!shouldPoll) return;
+
+    const intervalMs = stkPromptSent ? 1500 : 5000;
+    const interval = setInterval(() => {
+      refreshStatus({ silent: true });
+    }, intervalMs);
+
+    const onFocus = () => refreshStatus({ silent: true });
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshStatus({ silent: true });
+    };
+
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [
+    tokenReady,
+    isCompleted,
+    stkPromptSent,
+    manualSubmitted,
+    showManualMpesa,
+    session?.status,
+    refreshStatus,
+  ]);
+
+  // 6. STK Prompt Countdown Timer. Reaching zero does NOT stop polling: the
+  // Safaricom callback can arrive slightly later, and killing the timer here
+  // was the reason a successful payment sometimes never updated the UI.
   useEffect(() => {
     let timer: NodeJS.Timeout;
     if (stkPromptSent && countdown > 0) {
       timer = setTimeout(() => setCountdown(countdown - 1), 1000);
     } else if (countdown === 0 && stkPromptSent) {
-      (async () => {
-        try {
-          const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/status`, {
-            cache: "no-store",
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (data.session?.status === "COMPLETED") {
-              setIsCompleted(true);
-              setStkPromptSent(false);
-              setReceiptNumber(data.session.mpesaReceiptNumber || sessionId);
-              setPaidMethod("mpesa");
-              return;
-            }
-            if (data.session?.status === "FAILED") {
-              setError(
-                data.session.mpesaError ||
-                  "M-Pesa transaction was cancelled or timed out. Please try again."
-              );
-              setStkPromptSent(false);
-              return;
-            }
-          }
-        } catch {
-          // ignore
-        }
-        setStkPromptSent(false);
-        setError("Payment prompt timed out on your phone. Please click below to resend or pay manually.");
-      })();
+      refreshStatus({ silent: true });
     }
     return () => clearTimeout(timer);
-  }, [stkPromptSent, countdown, sessionId]);
+  }, [stkPromptSent, countdown, refreshStatus]);
 
   // 6. Post-completion automatic redirect countdown
   useEffect(() => {
@@ -383,7 +498,22 @@ export default function HostedCheckoutPage() {
       timer = setTimeout(() => setRedirectCountdown(redirectCountdown - 1), 1000);
     } else if (isCompleted && redirectCountdown === 0 && !isRedirectPaused && session) {
       const targetUrl = session.successRedirectUrl || session.successUrl;
-      window.location.href = targetUrl;
+      if (targetUrl) {
+        // Payment links without an external redirect_url use this same hosted
+        // page as their success URL. Reloading it would restart the redirect
+        // countdown forever, so keep the receipt on screen instead.
+        try {
+          const next = new URL(targetUrl, window.location.href);
+          const isSameCheckout =
+            next.origin === window.location.origin &&
+            next.pathname === window.location.pathname;
+          if (!isSameCheckout) {
+            window.location.href = targetUrl;
+          }
+        } catch {
+          window.location.href = targetUrl;
+        }
+      }
     }
     return () => clearTimeout(timer);
   }, [isCompleted, redirectCountdown, isRedirectPaused, session]);
@@ -404,8 +534,11 @@ export default function HostedCheckoutPage() {
     try {
       const res = await fetch(`/api/v1/checkout/sessions/${sessionId}/mpesa`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: cleanPhone }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(checkoutToken ? { "x-checkout-token": checkoutToken } : {}),
+        },
+        body: JSON.stringify({ phone: cleanPhone, token: checkoutToken }),
       });
 
       const data = await res.json();
@@ -413,12 +546,79 @@ export default function HostedCheckoutPage() {
         throw new Error(data.error || "Failed to send M-Pesa STK push");
       }
 
+      setManualSubmitted(false);
+      setManualError(null);
       setStkPromptSent(true);
       setCountdown(60);
+      setTimeout(() => refreshStatus({ silent: true }), 700);
     } catch (err: any) {
       setError(err.message || "Failed to trigger M-Pesa STK push");
     } finally {
       setIsStkTriggering(false);
+    }
+  };
+
+  // Submit a full M-Pesa confirmation code for merchant review. This is the
+  // required path for direct Till / Paybill payments that cannot be matched
+  // automatically by Daraja.
+  const handleManualConfirm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = manualCode.replace(/[\s-]/g, "").toUpperCase();
+
+    if (!/^[A-Z0-9]{8,15}$/.test(cleanCode)) {
+      setManualError(
+        "Enter the full M-Pesa confirmation code from your SMS (letters and numbers only)."
+      );
+      return;
+    }
+
+    setManualError(null);
+    setError(null);
+    setManualSubmitting(true);
+
+    try {
+      const res = await fetch(
+        `/api/v1/checkout/sessions/${sessionId}/manual-confirm`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(checkoutToken ? { "x-checkout-token": checkoutToken } : {}),
+          },
+          body: JSON.stringify({
+            code: cleanCode,
+            phone: manualPhone || phone || undefined,
+            token: checkoutToken,
+          }),
+        }
+      );
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to submit your M-Pesa confirmation code.");
+      }
+
+      setManualCode(cleanCode);
+      setManualSubmitted(true);
+      setStkPromptSent(false);
+      setSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              status: "AWAITING_APPROVAL",
+              paymentMethod: "mpesa",
+              mpesaReceiptNumber: cleanCode,
+              manualReviewStatus: "PENDING",
+              isUnderReview: true,
+            }
+          : prev
+      );
+
+      setTimeout(() => refreshStatus({ silent: true }), 800);
+    } catch (err: any) {
+      setManualError(err.message || "Failed to submit your M-Pesa confirmation code.");
+    } finally {
+      setManualSubmitting(false);
     }
   };
 
@@ -472,6 +672,9 @@ export default function HostedCheckoutPage() {
   const manualNumberToDisplay = isTill
     ? (session.mpesaPartyB || session.mpesaShortcode || "3098707")
     : (session.mpesaShortcode || "7128505");
+  const reviewCode = session.mpesaReceiptNumber || manualCode;
+  const reviewSubmittedAt = formatSubmittedAt(session.manualSubmittedAt);
+  const reviewEta = session.reviewEtaMinutes || 15;
 
   return (
     <div className="min-h-screen w-full bg-white text-slate-900 selection:bg-slate-200 flex flex-col justify-between">
@@ -622,7 +825,7 @@ export default function HostedCheckoutPage() {
                   </button>
 
                   <a
-                    href={session.successRedirectUrl || session.successUrl}
+                    href={session.successRedirectUrl || session.successUrl || undefined}
                     className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition"
                   >
                     <span>
@@ -636,9 +839,171 @@ export default function HostedCheckoutPage() {
             </div>
           </div>
         </div>
+      ) : manualSubmitted || session.status === "AWAITING_APPROVAL" ? (
+        /* ================================================================= */
+        /* 2. STATE: MANUAL M-PESA CONFIRMATION AWAITING MERCHANT APPROVAL   */
+        /* ================================================================= */
+        <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 sm:p-8">
+          <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+            <div className="bg-slate-950 text-white p-6 sm:p-8">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-5">
+                <div className="space-y-2">
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-400/15 text-amber-300 border border-amber-400/30 text-[11px] font-bold uppercase tracking-wide">
+                    <Hourglass className="h-3.5 w-3.5 animate-pulse" />
+                    <span>Awaiting merchant approval</span>
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
+                    Confirming your payment
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-400 max-w-md leading-relaxed">
+                    Your M-Pesa confirmation code was submitted to{" "}
+                    <strong className="text-white">{session.appName}</strong>. The merchant is
+                    verifying it against their M-Pesa statement.
+                  </p>
+                </div>
+
+                <div className="sm:text-right shrink-0">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 block">
+                    Amount
+                  </span>
+                  <span className="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                    {session.currency.toUpperCase()}{" "}
+                    {session.amount.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-6 sm:p-8 space-y-5">
+              <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 sm:p-5">
+                <div className="flex items-start gap-3">
+                  <div className="h-10 w-10 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <Clock className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-amber-950">
+                      This usually takes about {reviewEta} minutes
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-amber-900/80">
+                      Keep this page open and it will update automatically. You can also safely close
+                      the tab — your receipt will be emailed once the merchant approves the payment.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    M-Pesa confirmation code
+                  </span>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <ReceiptText className="h-4 w-4 text-slate-400 shrink-0" />
+                    <span className="font-mono text-base font-black tracking-wide text-slate-950 truncate">
+                      {reviewCode || "Submitted"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Submitted
+                  </span>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    <Clock className="h-4 w-4 text-slate-400 shrink-0" />
+                    <span className="text-sm font-semibold text-slate-900">
+                      {reviewSubmittedAt || "Just now"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-8 w-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">Confirmation code received</p>
+                      <p className="text-[11px] text-slate-500">Submitted by you</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-700">
+                    Done
+                  </span>
+                </div>
+
+                <div className="my-3 ml-4 h-6 border-l-2 border-dashed border-slate-200" />
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-8 w-8 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">Merchant verification</p>
+                      <p className="text-[11px] text-slate-500">
+                        Matching the code against the M-Pesa statement
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-amber-700">
+                    In progress
+                  </span>
+                </div>
+
+                <div className="my-3 ml-4 h-6 border-l-2 border-dashed border-slate-200" />
+
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="h-8 w-8 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center shrink-0">
+                      <ReceiptText className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-500">Payment receipt</p>
+                      <p className="text-[11px] text-slate-400">Issued automatically after approval</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                    Next
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => refreshStatus()}
+                  disabled={statusRefreshing}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 px-5 py-3 text-xs font-bold text-white transition disabled:opacity-60"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${statusRefreshing ? "animate-spin" : ""}`} />
+                  <span>{statusRefreshing ? "Checking..." : "Check approval status"}</span>
+                </button>
+
+                <a
+                  href={session.cancelRedirectUrl || session.cancelUrl || undefined}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Return to {session.appName}</span>
+                </a>
+              </div>
+
+              <div className="flex items-start gap-2 rounded-lg bg-slate-50 border border-slate-200 p-3 text-[11px] text-slate-500">
+                <KeyRound className="h-3.5 w-3.5 shrink-0 mt-0.5 text-slate-400" />
+                <span>
+                  Checkout reference <span className="font-mono text-slate-700">{session.id}</span>.
+                  Only the M-Pesa confirmation code you submitted is used for verification.
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       ) : (
         /* ================================================================= */
-        /* 2. STATE: FULL-BLEED 2-COLUMN HOSTED CHECKOUT (Stripe-Caliber)    */
+        /* 3. STATE: FULL-BLEED 2-COLUMN HOSTED CHECKOUT (Stripe-Caliber)    */
         /* ================================================================= */
         <div className="min-h-screen w-full flex flex-col lg:flex-row">
           {/* --------------------------------------------------------------- */}
@@ -712,7 +1077,7 @@ export default function HostedCheckoutPage() {
             <div className="max-w-md w-full ml-auto space-y-7">
               {/* Back to Store Link */}
               <a
-                href={session.cancelRedirectUrl || session.cancelUrl}
+                href={session.cancelRedirectUrl || session.cancelUrl || undefined}
                 className="group inline-flex items-center gap-2 text-xs font-semibold text-slate-500 hover:text-slate-900 transition"
               >
                 <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
@@ -832,75 +1197,79 @@ export default function HostedCheckoutPage() {
           {/* --------------------------------------------------------------- */}
           <main className="w-full lg:w-1/2 min-h-screen bg-white p-6 sm:p-10 lg:p-14 xl:p-16 flex flex-col justify-between overflow-y-auto">
             <div className="max-w-md w-full mr-auto space-y-6">
-              {/* Channel Selector Header */}
+              {/* Compact logo-only channel selector with a sliding indicator */}
               <div>
-                <div className="flex items-center justify-between mb-2.5">
-                  <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900">
-                    Select Payment Method
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-500">
+                    Choose payment method
                   </h3>
-                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500 font-semibold">
-                    <Lock className="h-3 w-3 text-slate-400" />
-                    <span>Secure Checkout</span>
+                  <div className="hidden sm:flex items-center gap-1.5 text-[10px] text-slate-400 font-semibold">
+                    <Lock className="h-3 w-3" />
+                    <span>Secure checkout</span>
                   </div>
                 </div>
 
-                {/* Big Visual Channel Cards */}
-                <div className="grid grid-cols-2 gap-3">
-                  {/* Option 1: Safaricom M-Pesa */}
+                <div
+                  className="relative grid grid-cols-2 gap-2 rounded-2xl bg-slate-100/90 p-1.5 ring-1 ring-slate-200/70"
+                  role="tablist"
+                  aria-label="Payment method"
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute top-1.5 bottom-1.5 rounded-xl bg-white shadow-sm ring-1 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      activeTab === "mpesa"
+                        ? "ring-emerald-500/30"
+                        : "ring-paypal-blue/30"
+                    }`}
+                    style={{
+                      left: "0.375rem",
+                      width: "calc(50% - 0.625rem)",
+                      transform:
+                        activeTab === "paypal"
+                          ? "translateX(calc(100% + 0.5rem))"
+                          : "translateX(0)",
+                    }}
+                  />
+
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={activeTab === "mpesa"}
+                    aria-label="Pay with Safaricom M-Pesa"
                     onClick={() => {
                       setActiveTab("mpesa");
                       setError(null);
                     }}
-                    className={`p-3.5 rounded-xl border text-left transition flex flex-col justify-between relative ${
-                      activeTab === "mpesa"
-                        ? "border-[#008738] bg-emerald-50/30 ring-1 ring-[#008738] shadow-xs"
-                        : "border-slate-200 hover:border-slate-300 bg-white"
-                    }`}
+                    className="relative z-10 h-11 sm:h-12 rounded-xl flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600/40 transition"
                   >
-                    <div className="flex items-center justify-between w-full mb-2">
-                      <MpesaLogo className="h-4.5 w-auto" />
-                      {activeTab === "mpesa" && (
-                        <div className="h-4 w-4 rounded-full bg-[#008738] text-white flex items-center justify-center">
-                          <Check className="h-2.5 w-2.5 stroke-[3]" />
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <span className="block text-xs font-bold text-slate-900">M-Pesa Express</span>
-                      <span className="text-[10px] text-slate-500 font-medium">Instant STK Push</span>
-                    </div>
+                    <MpesaLogo
+                      className={`h-4.5 sm:h-5 w-auto transition-all duration-300 ${
+                        activeTab === "mpesa"
+                          ? "opacity-100 scale-100"
+                          : "opacity-45 grayscale scale-95"
+                      }`}
+                    />
                   </button>
 
-                  {/* Option 2: PayPal & Cards */}
                   <button
                     type="button"
+                    role="tab"
+                    aria-selected={activeTab === "paypal"}
+                    aria-label="Pay with PayPal or card"
                     onClick={() => {
                       setActiveTab("paypal");
                       setError(null);
                       setPaypalError(null);
                     }}
-                    className={`p-3.5 rounded-xl border text-left transition flex flex-col justify-between relative ${
-                      activeTab === "paypal"
-                        ? "border-paypal-blue bg-blue-50/20 ring-1 ring-paypal-blue shadow-xs"
-                        : "border-slate-200 hover:border-slate-300 bg-white"
-                    }`}
+                    className="relative z-10 h-11 sm:h-12 rounded-xl flex items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-paypal-blue/40 transition"
                   >
-                    <div className="flex items-center justify-between w-full mb-2">
-                      <CreditCard className="h-4.5 w-4.5 text-paypal-blue" />
-                      {activeTab === "paypal" && (
-                        <div className="h-4 w-4 rounded-full bg-paypal-blue text-white flex items-center justify-center">
-                          <Check className="h-2.5 w-2.5 stroke-[3]" />
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-900">Card & PayPal</span>
-                      </div>
-                      <span className="text-[10px] text-slate-500 font-medium">Visa, MC, Amex</span>
-                    </div>
+                    <PayPalLogo
+                      className={`h-4.5 sm:h-5 w-auto transition-all duration-300 ${
+                        activeTab === "paypal"
+                          ? "opacity-100 scale-100"
+                          : "opacity-45 grayscale scale-95"
+                      }`}
+                    />
                   </button>
                 </div>
               </div>
@@ -942,7 +1311,11 @@ export default function HostedCheckoutPage() {
 
                       <div className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white border border-emerald-200 rounded-full text-xs font-mono font-bold text-emerald-800 shadow-2xs">
                         <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-600" />
-                        <span>Awaiting PIN on {phone} ({countdown}s)</span>
+                        <span>
+                          {countdown > 0
+                            ? `Awaiting PIN on ${phone} (${countdown}s)`
+                            : "Still confirming with Safaricom..."}
+                        </span>
                       </div>
 
                       <div className="pt-2 flex items-center justify-center gap-3 text-xs">
@@ -1115,9 +1488,66 @@ export default function HostedCheckoutPage() {
                           </div>
 
                           <p className="text-slate-500 pt-1 text-[10px]">
-                            Enter your PIN and press Send. The gateway will detect and confirm your payment automatically.
+                            Enter your PIN and press Send. Then copy the full M-Pesa confirmation code
+                            from the SMS and submit it below for merchant verification.
                           </p>
                         </div>
+
+                        <form
+                          onSubmit={handleManualConfirm}
+                          className="mt-3 pt-3 border-t border-slate-200 space-y-2.5"
+                        >
+                          <div>
+                            <label
+                              htmlFor="manual-mpesa-code"
+                              className="block text-[11px] font-bold text-slate-900"
+                            >
+                              Already paid? Enter your full M-Pesa confirmation code
+                            </label>
+                            <p className="mt-0.5 text-[10px] text-slate-500 leading-relaxed">
+                              Find it in the SMS from M-Pesa (for example{" "}
+                              <span className="font-mono font-semibold">SFJ8K2LM9Q</span>). The
+                              merchant will verify it and approve your payment, usually within 15
+                              minutes.
+                            </p>
+                          </div>
+
+                          <div className="flex flex-col sm:flex-row gap-2">
+                            <input
+                              id="manual-mpesa-code"
+                              type="text"
+                              inputMode="text"
+                              autoComplete="off"
+                              spellCheck={false}
+                              value={manualCode}
+                              onChange={(e) => {
+                                setManualCode(e.target.value.toUpperCase());
+                                setManualError(null);
+                              }}
+                              placeholder="Full confirmation code"
+                              className="flex-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-mono text-sm font-bold uppercase tracking-wide text-slate-900 placeholder:font-sans placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600 transition"
+                            />
+                            <button
+                              type="submit"
+                              disabled={manualSubmitting || !manualCode.trim()}
+                              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 px-4 py-2.5 text-xs font-bold text-white transition disabled:opacity-50 shrink-0"
+                            >
+                              {manualSubmitting ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <ShieldCheck className="h-3.5 w-3.5" />
+                              )}
+                              <span>{manualSubmitting ? "Submitting..." : "Submit for approval"}</span>
+                            </button>
+                          </div>
+
+                          {manualError && (
+                            <p className="flex items-start gap-1.5 text-[11px] font-medium text-rose-700">
+                              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                              <span>{manualError}</span>
+                            </p>
+                          )}
+                        </form>
                       </div>
                     )}
                   </div>
@@ -1235,7 +1665,7 @@ export default function HostedCheckoutPage() {
             {/* Right Side Footer (Terms & Cancellation) */}
             <div className="max-w-md w-full mr-auto pt-8 border-t border-slate-100 text-center space-y-2">
               <a
-                href={session.cancelRedirectUrl || session.cancelUrl}
+                href={session.cancelRedirectUrl || session.cancelUrl || undefined}
                 className="text-xs text-slate-500 hover:text-slate-800 transition block font-medium"
               >
                 Cancel payment and return to {session.appName}

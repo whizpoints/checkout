@@ -38,6 +38,8 @@ export async function POST(req: Request, { params }: { params: { id: string } })
 
     const sessionId = "sess_" + crypto.randomBytes(14).toString("hex");
     const mpesaCallbackToken = generateRandomToken(16);
+    const checkoutToken = generateRandomToken(24);
+    const checkoutUrl = `/c/${sessionId}?t=${checkoutToken}`;
     let paypalOrderId: string | null = null;
     let paypalError: string | null = null;
 
@@ -70,16 +72,18 @@ export async function POST(req: Request, { params }: { params: { id: string } })
       }
     }
 
-    const successUrl = link.redirect_url || `/c/${sessionId}`;
+    // When there is no external redirect URL, the receipt should return to the
+    // tokenised hosted checkout page so private receipt data remains available.
+    const successUrl = link.redirect_url || checkoutUrl;
     const cancelUrl = link.redirect_url || `/l/${link.id}`;
 
     await db.execute({
       sql: `INSERT INTO checkout_sessions (
         id, app_id, amount, currency, description, 
         customer_name, customer_email, customer_phone,
-        status, success_url, cancel_url, 
-        mpesa_callback_token, paypal_order_id, paypal_error, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)`,
+        status, success_url, cancel_url, mpesa_callback_token, checkout_token,
+        paypal_order_id, paypal_error, metadata_json
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         sessionId,
         link.app_id,
@@ -92,6 +96,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
         successUrl,
         cancelUrl,
         mpesaCallbackToken,
+        checkoutToken,
         paypalOrderId,
         paypalError,
         JSON.stringify({ payment_link_id: link.id, source: "payment_link" }),
@@ -101,7 +106,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     return NextResponse.json({
       success: true,
       sessionId,
-      checkoutUrl: `/c/${sessionId}`,
+      checkoutUrl,
     });
   } catch (error: any) {
     console.error("Payment link checkout error:", error);

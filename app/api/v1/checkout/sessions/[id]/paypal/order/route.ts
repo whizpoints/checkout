@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { getDb, ensureMigrations } from "@/lib/db";
 import { decryptSecret } from "@/lib/crypto";
 import { getPayPalAccessToken, createPayPalOrder } from "@/lib/paypal";
+import {
+  canAccessSensitiveSessionData,
+  getCheckoutToken,
+} from "@/lib/sessionAccess";
 
 export async function POST(
   req: Request,
@@ -27,6 +31,13 @@ export async function POST(
     }
 
     const session = res.rows[0];
+
+    if (!canAccessSensitiveSessionData(session as Record<string, any>, getCheckoutToken(req))) {
+      return NextResponse.json(
+        { error: "FORBIDDEN", message: "Invalid or missing checkout access token." },
+        { status: 403 }
+      );
+    }
 
     // If order already created and cached, return it
     if (session.paypal_order_id) {

@@ -110,6 +110,40 @@ export async function ensureMigrations(): Promise<void> {
     await db.execute(`ALTER TABLE apps ADD COLUMN brand_color TEXT DEFAULT '#0f172a';`);
   } catch {}
 
+  // Checkout hardening & manual M-Pesa verification columns
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN checkout_token TEXT;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN mpesa_error TEXT;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN mpesa_last_request_at DATETIME;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN mpesa_request_count INTEGER DEFAULT 0;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN mpesa_last_query_at DATETIME;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN manual_review_status TEXT;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN manual_submitted_at DATETIME;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN manual_reviewed_at DATETIME;`);
+  } catch {}
+  try {
+    await db.execute(`ALTER TABLE checkout_sessions ADD COLUMN manual_review_note TEXT;`);
+  } catch {}
+
+  await db.execute(`
+    CREATE INDEX IF NOT EXISTS idx_checkout_sessions_review
+    ON checkout_sessions(status, manual_review_status);
+  `);
+
   await db.execute(`
     CREATE TABLE IF NOT EXISTS payment_links (
       id TEXT PRIMARY KEY,

@@ -20,6 +20,7 @@ import {
   HelpCircle,
   PlayCircle,
   Link2,
+  BadgeCheck,
 } from "lucide-react";
 
 interface DashboardShellProps {
@@ -59,6 +60,7 @@ export default function DashboardShell({
     { label: "Payment Links & QR", href: "/dashboard/payment-links", icon: Link2 },
     { label: "Apps & Credentials", href: "/dashboard/apps", icon: Layers },
     { label: "Transactions", href: "/dashboard/transactions", icon: Receipt },
+    { label: "Approvals", href: "/dashboard/approvals", icon: BadgeCheck },
     { label: "Webhooks", href: "/dashboard/webhooks", icon: Webhook },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
   ];
@@ -386,7 +388,13 @@ export default function DashboardShell({
       {/* 4. MOBILE BOTTOM APP BAR (Fixed at bottom for thumb accessibility) */}
       {/* ================================================================= */}
       <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-14 bg-white border-t border-slate-200 flex items-center justify-around px-2 select-none">
-        {navItems.map((item) => {
+        {navItems
+          .filter((item) =>
+            ["/dashboard", "/dashboard/transactions", "/dashboard/approvals", "/dashboard/settings"].includes(
+              item.href
+            )
+          )
+          .map((item) => {
           const isActive =
             item.href === "/dashboard"
               ? pathname === "/dashboard"

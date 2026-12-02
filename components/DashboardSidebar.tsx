@@ -14,6 +14,7 @@ import {
   LogOut,
   User,
   ArrowUpRight,
+  BadgeCheck,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -38,6 +39,7 @@ export default function DashboardSidebar({ user, onOpenTestModal }: SidebarProps
     { label: "Overview", href: "/dashboard", icon: LayoutDashboard },
     { label: "Apps & API Keys", href: "/dashboard/apps", icon: Layers },
     { label: "Transactions", href: "/dashboard/transactions", icon: Receipt },
+    { label: "Approvals", href: "/dashboard/approvals", icon: BadgeCheck },
     { label: "Webhook Logs", href: "/dashboard/webhooks", icon: Webhook },
     { label: "Settings", href: "/dashboard/settings", icon: Settings },
   ];

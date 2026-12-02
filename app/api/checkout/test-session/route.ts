@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     const app = appCheck.rows[0];
     const sessionId = "sess_" + crypto.randomBytes(14).toString("hex");
     const mpesaCallbackToken = generateRandomToken(16);
+    const checkoutToken = generateRandomToken(24);
 
     const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
     const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
@@ -40,13 +41,14 @@ export async function POST(req: Request) {
 
     await db.execute({
       sql: `INSERT INTO checkout_sessions (
-        id, app_id, mpesa_callback_token, amount, currency, description,
+        id, app_id, mpesa_callback_token, checkout_token, amount, currency, description,
         customer_name, customer_email, customer_phone, status, success_url, cancel_url, metadata_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`,
       args: [
         sessionId,
         app.id,
         mpesaCallbackToken,
+        checkoutToken,
         Number(amount),
         currency.toUpperCase(),
         description,
@@ -62,7 +64,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       sessionId,
-      checkoutUrl: `${baseUrl}/c/${sessionId}`,
+      checkoutUrl: `${baseUrl}/c/${sessionId}?t=${checkoutToken}`,
     });
   } catch (error: any) {
     return NextResponse.json({ error: error.message }, { status: 500 });
