@@ -9,7 +9,7 @@ class WhizpointCheckout {
             throw new Error("WhizpointCheckout requires an 'apiKey' (e.g., whiz_live_...)");
         }
         this.apiKey = options.apiKey.trim();
-        this.baseUrl = (options.baseUrl || "https://api.whizpoint.app").replace(/\/+$/, "");
+        this.baseUrl = (options.baseUrl || "https://checkout.whizpoint.app").replace(/\/+$/, "");
     }
     sessions = {
         create: async (params) => {
@@ -52,8 +52,10 @@ class WhizpointCheckout {
             };
         },
         retrieve: async (sessionId) => {
+            // POST is intentional: CDN edges cache GET status responses, which can
+            // make a completed payment look PENDING for hours. POST is never cached.
             const response = await fetch(`${this.baseUrl}/api/v1/checkout/sessions/${sessionId}/status`, {
-                method: "GET",
+                method: "POST",
                 headers: {
                     Authorization: `Bearer ${this.apiKey}`,
                 },

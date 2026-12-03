@@ -321,7 +321,7 @@ export function verifyWhizpointSignature(
               <div className="rounded-2xl border border-slate-200 bg-surface p-4 text-xs text-navy-700 space-y-1">
                 <span className="font-bold text-navy-900">Base API URL:</span>
                 <div className="font-mono bg-white p-2 rounded border border-slate-200 select-all">
-                  https://api.whizpoint.app
+                  https://checkout.whizpoint.app
                 </div>
               </div>
             </section>

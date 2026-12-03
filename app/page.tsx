@@ -53,7 +53,7 @@ const session = await checkout.sessions.create({
 // Redirect customer to the hosted checkout:
 window.location.href = session.checkoutUrl;`,
 
-    curl: `curl -X POST https://api.whizpoint.app/api/v1/checkout/sessions \\
+    curl: `curl -X POST https://checkout.whizpoint.app/api/v1/checkout/sessions \\
   -H "Authorization: Bearer whiz_live_your_api_key_here" \\
   -H "Content-Type: application/json" \\
   -d '{
@@ -70,7 +70,7 @@ window.location.href = session.checkoutUrl;`,
     python: `import requests
 
 res = requests.post(
-    "https://api.whizpoint.app/api/v1/checkout/sessions",
+    "https://checkout.whizpoint.app/api/v1/checkout/sessions",
     headers={"Authorization": "Bearer whiz_live_your_api_key_here"},
     json={
         "amount": 2500,
@@ -245,7 +245,7 @@ print("Checkout URL:", session["checkout_url"])`,
                         201 Created
                       </span>
                       <span className="font-mono text-slate-600 truncate max-w-[220px]">
-                        checkout_url: &quot;https://api.whizpoint.app/c/sess_...&quot;
+                        checkout_url: &quot;https://checkout.whizpoint.app/c/sess_...&quot;
                       </span>
                     </div>
 

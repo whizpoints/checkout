@@ -21,7 +21,7 @@ import { WhizpointCheckout } from "@whizpoint/checkout";
 
 const checkout = new WhizpointCheckout({
   apiKey: process.env.WHIZPOINT_API_KEY!, // e.g. whiz_live_...
-  baseUrl: "https://api.whizpoint.app", // optional, defaults to https://api.whizpoint.app
+  baseUrl: "https://checkout.whizpoint.app", // optional, defaults to https://checkout.whizpoint.app
 });
 
 // 1. Create a hosted checkout session
@@ -64,4 +64,4 @@ if (!isValid) {
 
 - **WhatsApp & Phone:** +254 740 841 168
 - **Platform Web:** https://checkout.whizpoint.app
-- **API Endpoint:** https://api.whizpoint.app
+- **API Endpoint:** https://checkout.whizpoint.app

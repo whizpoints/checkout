@@ -82,7 +82,7 @@ export default function AppsPage() {
     const appName = app?.name || "My Store";
     const host = (typeof window !== "undefined" && window.location.origin)
       ? window.location.origin
-      : (process.env.NEXT_PUBLIC_APP_URL || "https://api.whizpoint.app");
+      : (process.env.NEXT_PUBLIC_APP_URL || "https://checkout.whizpoint.app");
 
     if (lang === "ai") {
       return `You are integrating Whizpoint Checkout into our application for merchant app "${appName}".

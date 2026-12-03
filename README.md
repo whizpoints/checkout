@@ -126,4 +126,4 @@ Visit `http://localhost:3000` to access the platform.
 - **Phone:** `0740841168` ([tel:+254740841168](tel:+254740841168))
 - **WhatsApp:** `+254 740 841 168` ([https://wa.me/254740841168](https://wa.me/254740841168))
 - **Web Console:** `https://checkout.whizpoint.app`
-- **API Endpoint:** `https://api.whizpoint.app`
+- **API Endpoint:** `https://checkout.whizpoint.app`

@@ -3,9 +3,9 @@
 ![Whizpoint Checkout Platform](https://r2.whizpoint.app/checkoutlanding.png)
 
 <div align="center">
-  <a href="https://api.whizpoint.app" target="_blank" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 12px 28px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; margin: 8px 4px;">Launch Live Checkout Experience &rarr;</a>
-  <a href="https://api.whizpoint.app/docs" target="_blank" style="display: inline-block; background-color: #ffffff; color: #0f172a; padding: 12px 28px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; border: 1px solid #cbd5e1; margin: 8px 4px;">View Technical Documentation &rarr;</a>
-  <a href="https://api.whizpoint.app/contact" target="_blank" style="display: inline-block; background-color: #f1f5f9; color: #334155; padding: 12px 28px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; border: 1px solid #cbd5e1; margin: 8px 4px;">Contact Solutions Advisory &rarr;</a>
+  <a href="https://checkout.whizpoint.app" target="_blank" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 12px 28px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; margin: 8px 4px;">Launch Live Checkout Experience &rarr;</a>
+  <a href="https://checkout.whizpoint.app/docs" target="_blank" style="display: inline-block; background-color: #ffffff; color: #0f172a; padding: 12px 28px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; border: 1px solid #cbd5e1; margin: 8px 4px;">View Technical Documentation &rarr;</a>
+  <a href="https://checkout.whizpoint.app/contact" target="_blank" style="display: inline-block; background-color: #f1f5f9; color: #334155; padding: 12px 28px; border-radius: 6px; font-weight: 700; font-size: 14px; text-decoration: none; border: 1px solid #cbd5e1; margin: 8px 4px;">Contact Solutions Advisory &rarr;</a>
 </div>
 
 ---
@@ -180,8 +180,8 @@ Whizpoint Checkout is deployed across diverse digital commerce verticals:
 
 <div align="center">
   <br />
-  <a href="https://api.whizpoint.app/signup" target="_blank" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 14px 32px; border-radius: 6px; font-weight: 700; font-size: 15px; text-decoration: none; margin: 6px;">Register Merchant Account &rarr;</a>
-  <a href="https://api.whizpoint.app/contact" target="_blank" style="display: inline-block; background-color: #f1f5f9; color: #334155; padding: 14px 32px; border-radius: 6px; font-weight: 700; font-size: 15px; text-decoration: none; border: 1px solid #cbd5e1; margin: 6px;">Enterprise Integration Advisory &rarr;</a>
+  <a href="https://checkout.whizpoint.app/signup" target="_blank" style="display: inline-block; background-color: #0f172a; color: #ffffff; padding: 14px 32px; border-radius: 6px; font-weight: 700; font-size: 15px; text-decoration: none; margin: 6px;">Register Merchant Account &rarr;</a>
+  <a href="https://checkout.whizpoint.app/contact" target="_blank" style="display: inline-block; background-color: #f1f5f9; color: #334155; padding: 14px 32px; border-radius: 6px; font-weight: 700; font-size: 15px; text-decoration: none; border: 1px solid #cbd5e1; margin: 6px;">Enterprise Integration Advisory &rarr;</a>
   <br /><br />
   <p style="color: #64748b; font-size: 12px; margin-top: 10px;">
     Whizpoint Checkout &bull; Enterprise Payment Infrastructure &bull; Nairobi, Kenya

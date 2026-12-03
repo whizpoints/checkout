@@ -100,7 +100,7 @@ export default function ContactPage() {
                 <span className="text-navy-600 font-medium flex items-center gap-2">
                   <Shield className="h-4 w-4 text-navy-400" /> Gateway API
                 </span>
-                <span className="font-mono font-bold text-navy-900">api.whizpoint.app</span>
+                <span className="font-mono font-bold text-navy-900">checkout.whizpoint.app</span>
               </div>
             </div>
           </div>

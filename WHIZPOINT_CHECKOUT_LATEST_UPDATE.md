@@ -349,6 +349,12 @@ Reject  → FAILED     → customer can resubmit
 - `lib/checkout.ts` — status reconciliation now uses `POST`, and the default gateway URL is `https://checkout.whizpoint.app`.
 - `.env.example` — corrected `WHIZPOINT_CHECKOUT_BASE_URL`.
 
+### SDK
+
+- `sdk/src/index.ts` — `sessions.retrieve()` now uses `POST`, and the built `sdk/dist` files were regenerated.
+- `public/downloads/whizpoint-checkout-1.0.0.tgz` — repackaged with the same `POST` fix and the correct default base URL.
+- Developer docs, homepage samples, footer, and contact page now show `checkout.whizpoint.app` instead of the non-serving `api.whizpoint.app` host.
+
 ### Added
 
 - `lib/sessionAccess.ts`

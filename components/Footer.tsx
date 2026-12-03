@@ -116,7 +116,7 @@ export default function Footer() {
               </li>
               <li className="flex items-center gap-2">
                 <Shield className="h-4 w-4 text-slate-400 shrink-0" />
-                <span className="font-mono text-[11px] text-slate-700">api.whizpoint.app</span>
+                <span className="font-mono text-[11px] text-slate-700">checkout.whizpoint.app</span>
               </li>
             </ul>
           </div>

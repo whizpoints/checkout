@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     const forwardedProto = req.headers.get("x-forwarded-proto") || "https";
     const forwardedHost = req.headers.get("x-forwarded-host") || req.headers.get("host");
     const dynamicOrigin = forwardedHost ? `${forwardedProto}://${forwardedHost}` : null;
-    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || dynamicOrigin || "https://api.whizpoint.app").replace(/\/+$/, "");
+    const baseUrl = (process.env.NEXT_PUBLIC_APP_URL || dynamicOrigin || "https://checkout.whizpoint.app").replace(/\/+$/, "");
     const successUrl = `${baseUrl}/dashboard/transactions?test_success=${sessionId}`;
     const cancelUrl = `${baseUrl}/dashboard/transactions?test_cancelled=${sessionId}`;
 

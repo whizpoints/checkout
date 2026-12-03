@@ -167,7 +167,7 @@ export default function PaymentLinksDashboardPage() {
   };
 
   const copyLink = (linkId: string) => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://api.whizpoint.app";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://checkout.whizpoint.app";
     const fullUrl = `${origin}/l/${linkId}`;
     navigator.clipboard.writeText(fullUrl);
     setCopiedId(linkId);
@@ -175,7 +175,7 @@ export default function PaymentLinksDashboardPage() {
   };
 
   const getFullUrl = (linkId: string) => {
-    const origin = typeof window !== "undefined" ? window.location.origin : "https://api.whizpoint.app";
+    const origin = typeof window !== "undefined" ? window.location.origin : "https://checkout.whizpoint.app";
     return `${origin}/l/${linkId}`;
   };
 
